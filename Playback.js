@@ -80,7 +80,9 @@ var SeriesAuth = (function () {
   var STORE_KEY = 'seriesAuth';
   var LOCAL_KEY = 'seriesLocalProgress';
   var GUEST_KEY = 'seriesGuestMode';
-  var GIST_FILENAME = 'video_progress.json';
+  // Movies keep their own file, so film progress never mixes with the series
+  // gist even when both sites are signed into the same account.
+  var GIST_FILENAME = 'movie_progress.json';
   var LEGACY_KEYS = {
     username: 'githubUsername',
     gistId: 'githubGistId',
