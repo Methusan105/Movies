@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Movies</title>
   <link rel="stylesheet" href="/Movies/assets/css/series.css" />
+  <script src="/Movies/Playback.js?v=1"></script>
 </head>
 <body class="is-preload">
 
@@ -14,6 +15,26 @@
           <h1>Available Movies</h1>
           <p>Pick a movie to resume playback</p>
         </header>
+        <section id="continueWatching" class="continue" hidden>
+          <h2>Continue watching</h2>
+          <div id="continueRow" class="continue-row"></div>
+        </section>
+        <section id="progressPanel" class="progress-panel" aria-labelledby="progressTitle">
+          <h2 id="progressTitle">Saved progress</h2>
+          <p>
+            <span id="savedCount">0</span> movies saved
+            <span class="dot">&middot;</span>
+            keep the last
+            <select id="progressLimit" aria-label="How many movies to remember"></select>
+            movies
+            <span class="dot">&middot;</span>
+            <button id="clearAll" type="button" class="progress-clear">Clear all</button>
+          </p>
+        </section>
+        <div class="filter-bar">
+          <input id="seriesFilter" type="search" placeholder="Filter movies" aria-label="Filter movies by name" autocomplete="off" />
+          <p id="filterEmpty" class="filter-empty" hidden>No movies match that.</p>
+        </div>
         <main class="seasons">
           <h2 class="section-heading">English Movies</h2>
           <a class="season-card" href="/Movies/Bruce%20Almighty/Bruce.Almighty.html"><span>Bruce Almighty</span></a>
@@ -72,5 +93,212 @@
       </article>
     </div>
 
+  <script>
+    // Continue watching, the save limit and the catalogue filter. Everything
+    // reads the same store SeriesAuth keeps for the movie pages.
+    var posters = {};
+    var panelRender = null;
+
+    function movieNameFor(url) {
+      var parts = new URL(url, window.location.href).pathname.split('/');
+      return decodeURIComponent(parts[parts.length - 2] || '');
+    }
+
+    function posterSlug(name) {
+      return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    }
+
+    function initialsFor(name) {
+      var words = name.replace(/[._]+/g, ' ').trim().split(/\s+/);
+      if (words.length > 1 && /^(the|a|an)$/i.test(words[0])) words = words.slice(1);
+      if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+      return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+    }
+
+    function tileGradient(name) {
+      var hash = 0;
+      for (var i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) % 360;
+      return 'linear-gradient(135deg,hsl(' + hash + ',45%,22%),hsl(' + ((hash + 40) % 360) + ',55%,12%))';
+    }
+
+    function artFor(url) {
+      var name = movieNameFor(url);
+      var slug = posterSlug(name);
+      var art = document.createElement('span');
+      art.className = 'continue-art';
+      art.style.background = tileGradient(name);
+
+      var initials = document.createElement('span');
+      initials.className = 'continue-initials';
+      initials.textContent = initialsFor(name);
+      art.appendChild(initials);
+
+      var extension = posters[slug];
+      if (extension) {
+        var img = new Image();
+        img.alt = '';
+        img.decoding = 'async';
+        img.addEventListener('load', function () { art.appendChild(img); initials.hidden = true; });
+        img.src = '/Movies/assets/posters/' + slug + '.' + extension + '?v=' + (posters.__version || 1);
+      }
+      return art;
+    }
+
+    function loadPosters(cb) {
+      if (loadPosters.done) return cb();
+      loadPosters.done = true;
+      fetch('/Movies/assets/posters/index.json')
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .then(function (map) { posters = map && typeof map === 'object' ? map : {}; cb(); })
+        .catch(function () { posters = {}; cb(); });
+    }
+
+    function clock(seconds) {
+      var total = Math.max(0, Math.round(seconds || 0));
+      var h = Math.floor(total / 3600);
+      var m = Math.floor((total % 3600) / 60);
+      var s = total % 60;
+      var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      return h ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
+    }
+
+    function refreshProgressViews() {
+      if (panelRender) panelRender();
+      continueWatching();
+    }
+
+    function continueWatching() {
+      var section = document.getElementById('continueWatching');
+      var row = document.getElementById('continueRow');
+      if (!section || !row) return;
+
+      loadPosters(function () {
+        SeriesAuth.fetchLibrary(SeriesAuth.get(), function (items) {
+          if (!items || !items.length) {
+            row.textContent = '';
+            section.hidden = true;
+            return;
+          }
+          row.textContent = '';
+          items.slice(0, 6).forEach(function (item) {
+            var card = document.createElement('div');
+            card.className = 'continue-card';
+
+            var link = document.createElement('a');
+            link.className = 'continue-link';
+            link.href = item.url;
+            card.appendChild(link);
+
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'continue-remove';
+            remove.setAttribute('aria-label', 'Remove ' + movieNameFor(item.url) + ' from Continue watching');
+            remove.textContent = '\u00d7';
+            remove.addEventListener('click', function (event) {
+              event.preventDefault();
+              card.classList.add('is-removing');
+              SeriesAuth.removeSeries(SeriesAuth.get(), item.url).then(refreshProgressViews);
+            });
+            card.appendChild(remove);
+
+            link.appendChild(artFor(item.url));
+
+            var body = document.createElement('span');
+            body.className = 'continue-body';
+
+            var name = document.createElement('span');
+            name.className = 'continue-name';
+            name.textContent = movieNameFor(item.url);
+            body.appendChild(name);
+
+            var where = document.createElement('span');
+            where.className = 'continue-where';
+            where.textContent = clock(item.progress) + ' watched';
+            body.appendChild(where);
+
+            if (item.duration) {
+              var bar = document.createElement('span');
+              bar.className = 'continue-bar';
+              var fill = document.createElement('span');
+              fill.style.width = Math.min(100, (item.progress / item.duration) * 100) + '%';
+              bar.appendChild(fill);
+              body.appendChild(bar);
+            }
+
+            link.appendChild(body);
+            row.appendChild(card);
+          });
+          section.hidden = false;
+        });
+      });
+    }
+
+    function setupProgressPanel() {
+      var select = document.getElementById('progressLimit');
+      var count = document.getElementById('savedCount');
+      var clear = document.getElementById('clearAll');
+      if (!select || !count) return;
+
+      (SeriesAuth.limitChoices || []).forEach(function (value) {
+        var option = document.createElement('option');
+        option.value = String(value);
+        option.textContent = value + ' movies';
+        select.appendChild(option);
+      });
+
+      function render() {
+        select.value = String(SeriesAuth.progressLimit());
+        SeriesAuth.fetchLibrary(SeriesAuth.get(), function (items) {
+          count.textContent = String((items || []).length);
+        });
+      }
+      panelRender = render;
+
+      select.addEventListener('change', function () {
+        SeriesAuth.setProgressLimit(select.value);
+        refreshProgressViews();
+      });
+
+      if (clear) {
+        clear.addEventListener('click', function () {
+          clearGistProgress(function (ok) {
+            if (!ok) { clear.textContent = 'Could not clear'; return; }
+            refreshProgressViews();
+          });
+        });
+      }
+
+      render();
+    }
+
+    function setupFilter() {
+      var input = document.getElementById('seriesFilter');
+      var empty = document.getElementById('filterEmpty');
+      if (!input) return;
+      var cards = Array.prototype.slice.call(document.querySelectorAll('.season-card'));
+      var headings = Array.prototype.slice.call(document.querySelectorAll('.section-heading'));
+
+      input.addEventListener('input', function () {
+        var query = input.value.trim().toLowerCase();
+        var shown = 0;
+        cards.forEach(function (card) {
+          var match = !query || card.textContent.toLowerCase().indexOf(query) !== -1;
+          card.hidden = !match;
+          if (match) shown += 1;
+        });
+        headings.forEach(function (h) { h.hidden = !!query; });
+        empty.hidden = shown > 0;
+        var section = document.getElementById('continueWatching');
+        if (section && query) section.hidden = true;
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      setupFilter();
+      setupProgressPanel();
+      continueWatching();
+    });
+  </script>
 </body>
+
 </html>
