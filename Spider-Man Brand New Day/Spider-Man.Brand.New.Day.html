@@ -86,10 +86,6 @@
 
     player.on('error', handleNetworkError);
 
-    player.ready(function() {
-      this.requestFullscreen();
-    });
-
     player.on('useractive', function() {
       player.controlBar.show();
     });
@@ -120,91 +116,46 @@
     function volumeDown() { player.volume(Math.max(0, player.volume() - 0.1)); }
 
     document.addEventListener('DOMContentLoaded', function () {
-      var gistFilename = 'video_progress.json';
-      var isVideoPaused = false;
-      var username = sessionStorage.getItem('githubUsername');
-      var gistId = sessionStorage.getItem('githubGistId');
-      var accessToken = sessionStorage.getItem('githubAccessToken');
+    var isVideoPaused = false;
+    var pendingSeek = null;
 
-      if (!username || !gistId || !accessToken) {
-        if (!document.getElementById('fileInput') && !document.getElementById('credBtn')) {
-          var fileInput = document.createElement('input');
-          fileInput.id = 'fileInput';
-          fileInput.type = 'file';
-          fileInput.accept = '.txt';
-          fileInput.style.display = 'none';
-          fileInput.addEventListener('change', function(event) {
-            var file = event.target.files[0];
-            if (file) {
-              var reader = new FileReader();
-              reader.onload = function(e) { processFileContent(e.target.result); };
-              reader.readAsText(file);
-            }
-          });
-          document.body.appendChild(fileInput);
-          var button = document.createElement('button');
-          button.textContent = 'Load GitHub credentials (.txt)';
-          button.id = 'credBtn';
-          button.style.cssText = 'position:fixed;bottom:12px;right:12px;padding:10px 16px;background:#e50914;color:#fff;border:none;border-radius:6px;cursor:pointer;z-index:9999;font-weight:700';
-          button.addEventListener('click', function() { fileInput.click(); });
-          document.body.appendChild(button);
-        }
-      } else {
-        setupVideoPlayback();
-      }
-
-      function processFileContent(content) {
-        var lines = content.split('\n');
-        lines.forEach(function(line) {
-          var parts = line.split('=');
-          if (parts.length === 2) {
-            var key = parts[0].trim().toLowerCase();
-            var value = parts[1].trim();
-            if (key === 'username') username = value;
-            else if (key === 'gist id') gistId = value;
-            else if (key === 'token') accessToken = value;
-          }
-        });
-        sessionStorage.setItem('githubUsername', username);
-        sessionStorage.setItem('githubGistId', gistId);
-        sessionStorage.setItem('githubAccessToken', accessToken);
-        setupVideoPlayback();
-      }
-
-      function setupVideoPlayback() {
-        fetch('https://api.github.com/gists/' + gistId)
-          .then(function(r){return r.json();})
-          .then(function(data){
-            if (data.files && data.files[gistFilename]) {
-              var progressData = JSON.parse(data.files[gistFilename].content);
-              if (progressData.progress) player.currentTime(parseFloat(progressData.progress));
-            }
-          });
-        player.on('timeupdate', function () {
-          if (player.paused() && !isVideoPaused) { isVideoPaused = true; saveProgress(); }
-        });
-        player.on('play', function () { isVideoPaused = false; });
-        setInterval(saveProgress, saveInterval);
-      }
-
-      function saveProgress() {
-        var currentTime = new Date().getTime();
-        var timeOnPage = (currentTime - pageLoadTime) / 1000;
-        var progressData = { "progress": player.currentTime(), "url": window.location.href, "timeOnPage": timeOnPage };
-        var gistData = { "files": { [gistFilename]: { "content": JSON.stringify(progressData, null, 2) } } };
-        fetch('https://api.github.com/gists/' + gistId, {
-          method: 'PATCH',
-          headers: { 'Authorization': 'token ' + accessToken, 'Content-Type': 'application/json' },
-          body: JSON.stringify(gistData)
-        }).then(function(r){return r.json();}).then(function(d){console.log('Progress saved:',d);}).catch(function(e){console.error('Save error:',e);});
-      }
-
-      window.addEventListener('beforeunload', function () {
-        sessionStorage.removeItem('githubUsername');
-        sessionStorage.removeItem('githubGistId');
-        sessionStorage.removeItem('githubAccessToken');
+    // Guests watch straight away; progress is local until a gist is connected.
+    SeriesAuth.require(function () {
+      SeriesAuth.fetchProgress(SeriesAuth.get(), function (saved) {
+        if (saved && saved.progress) restore(saved.progress);
       });
     });
+
+    // A saved position can only be applied once the media has its metadata.
+    function restore(seconds) {
+      if (player.readyState() >= 1) {
+        try { player.currentTime(seconds); } catch (e) {}
+      } else {
+        pendingSeek = seconds;
+      }
+    }
+
+    player.on('loadedmetadata', function () {
+      if (pendingSeek == null) return;
+      try { player.currentTime(pendingSeek); } catch (e) {}
+      pendingSeek = null;
+    });
+
+    player.on('timeupdate', function () {
+      if (player.paused() && !isVideoPaused) { isVideoPaused = true; saveProgress(); }
+    });
+    player.on('play', function () { isVideoPaused = false; });
+    setInterval(saveProgress, saveInterval);
+
+    function saveProgress() {
+      SeriesAuth.writeProgress(SeriesAuth.get(), {
+        "progress": player.currentTime(),
+        "url": window.location.href,
+        "duration": typeof player.duration === 'function' ? player.duration() : null,
+        "timeOnPage": (new Date().getTime() - pageLoadTime) / 1000
+      });
+    }
+  });
 
     function downloadVideo() {
       var videoUrl = sources[currentSourceIndex].src;
