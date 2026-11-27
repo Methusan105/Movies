@@ -117,26 +117,37 @@
     var isVideoPaused = false;
     var pendingSeek = null;
 
-    // Guests watch straight away; progress is local until a gist is connected.
-    SeriesAuth.require(function () {
-      SeriesAuth.fetchProgress(SeriesAuth.get(), function (saved) {
-        if (saved && saved.progress) restore(saved.progress);
-      });
-    });
-
-    // A saved position can only be applied once the media has its metadata.
-    function restore(seconds) {
-      if (player.readyState() >= 1) {
-        try { player.currentTime(seconds); } catch (e) {}
-      } else {
-        pendingSeek = seconds;
-      }
-    }
-
     player.on('loadedmetadata', function () {
       if (pendingSeek == null) return;
       try { player.currentTime(pendingSeek); } catch (e) {}
       pendingSeek = null;
+    });
+
+    // Guests watch straight away; progress is local until a gist is connected.
+    // A split film resumes in the part it was left in, not the first one.
+    SeriesAuth.require(function () {
+      // Wait for the player before swapping sources, or its initial source
+      // lands afterwards and wins.
+      player.ready(function () { restoreSession(); });
+      function restoreSession() {
+      SeriesAuth.fetchProgress(SeriesAuth.get(), function (saved) {
+        if (!saved || !saved.progress) return;
+        var part = typeof saved.part === 'number' ? saved.part : 0;
+        var split = typeof currentSourceIndex === 'number' &&
+          typeof sources !== 'undefined' && sources[part];
+        if (split) {
+          currentSourceIndex = part;
+          pendingSeek = saved.progress;
+          player.src(sources[part]);
+          return;
+        }
+        if (player.readyState() >= 1) {
+          try { player.currentTime(saved.progress); } catch (e) {}
+        } else {
+          pendingSeek = saved.progress;
+        }
+      });
+      }
     });
 
     player.on('timeupdate', function () {
@@ -150,6 +161,7 @@
         "progress": player.currentTime(),
         "url": window.location.href,
         "duration": typeof player.duration === 'function' ? player.duration() : null,
+        "part": typeof currentSourceIndex === 'number' ? currentSourceIndex : null,
         "timeOnPage": (new Date().getTime() - pageLoadTime) / 1000
       });
     }
