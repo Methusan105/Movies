@@ -173,8 +173,12 @@
       if (!section || !row) return;
 
       loadPosters(function () {
-        SeriesAuth.fetchLibrary(SeriesAuth.get(), function (items) {
-          if (!items || !items.length) {
+        SeriesAuth.fetchLibrary(SeriesAuth.get(), function (all) {
+          // This origin is shared with the series site; list only our own titles.
+          var items = (all || []).filter(function (item) {
+            return new URL(item.url, window.location.href).pathname.indexOf('/Movies/') === 0;
+          });
+          if (!items.length) {
             row.textContent = '';
             section.hidden = true;
             return;
@@ -248,8 +252,10 @@
 
       function render() {
         select.value = String(SeriesAuth.progressLimit());
-        SeriesAuth.fetchLibrary(SeriesAuth.get(), function (items) {
-          count.textContent = String((items || []).length);
+        SeriesAuth.fetchLibrary(SeriesAuth.get(), function (all) {
+          count.textContent = String((all || []).filter(function (item) {
+            return new URL(item.url, window.location.href).pathname.indexOf('/Movies/') === 0;
+          }).length);
         });
       }
       panelRender = render;
