@@ -260,8 +260,11 @@ var SeriesAuth = (function () {
       file[key] = src[key];
     });
 
+    // This site's section is replaced outright by `entries`; the other site's
+    // is carried over untouched. Merging here would make a clear a no-op.
     var sections = { series: {}, movies: {} };
     ['series', 'movies'].forEach(function (name) {
+      if (name === SECTION) return;
       var bucket = src[name];
       if (bucket && typeof bucket === 'object') {
         Object.keys(bucket).forEach(function (url) { coalesce(sections[name], url, bucket[url]); });
@@ -269,10 +272,11 @@ var SeriesAuth = (function () {
     });
     if (src.episodes && typeof src.episodes === 'object') {
       Object.keys(src.episodes).forEach(function (url) {
+        if (sectionOf(url) === SECTION) return;
         coalesce(sections[sectionOf(url)], url, src.episodes[url]);
       });
     }
-    Object.keys(entries).forEach(function (url) { sections[SECTION][absolute(url)] = entries[url]; });
+    Object.keys(entries).forEach(function (url) { coalesce(sections[SECTION], url, entries[url]); });
 
     file.series = sections.series;
     file.movies = sections.movies;
@@ -371,7 +375,8 @@ var SeriesAuth = (function () {
       store.episodes[url] = {
         progress: entry.progress,
         duration: typeof entry.duration === 'number' ? entry.duration : (previous.duration || null),
-        // Which part of a split film the position belongs to, when there is one.
+        // Which part of a split title a position belongs to; the movies site
+        // uses it, series leave it null. Kept so the field survives a round trip.
         part: typeof entry.part === 'number' ? entry.part : (typeof previous.part === 'number' ? previous.part : null),
         updatedAt: Date.now()
       };
@@ -523,6 +528,58 @@ var SeriesAuth = (function () {
     return !!(at && at.progress > 0);
   }
 
+  // One pill, shown when a gist write does not land. Silent failures are worse
+  // than no sync at all: the position looks saved and is silently local-only.
+  var syncBadge = null;
+  var syncListeners = [];
+
+  function syncNotice(text) {
+    if (!document.body) return;
+    if (!syncBadge) {
+      syncBadge = document.createElement('div');
+      syncBadge.id = 'seriesSyncBadge';
+      syncBadge.setAttribute('role', 'status');
+      syncBadge.setAttribute('aria-live', 'polite');
+      syncBadge.style.cssText = [
+        'position:fixed', 'left:50%', 'bottom:20px', 'transform:translateX(-50%)',
+        'z-index:99998', 'max-width:min(440px,92vw)', 'box-sizing:border-box',
+        'display:flex', 'align-items:center', 'gap:12px',
+        'padding:12px 14px', 'border-radius:12px',
+        'background:rgba(20,20,20,0.96)', 'border:1px solid rgba(229,9,20,0.55)',
+        'box-shadow:0 10px 30px rgba(0,0,0,0.5)', 'color:#e5e5e5',
+        'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif',
+        'font-size:13px', 'line-height:1.4'
+      ].join(';');
+      var label = document.createElement('span');
+      label.id = 'seriesSyncText';
+      syncBadge.appendChild(label);
+      var close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '\u00d7';
+      close.setAttribute('aria-label', 'Dismiss');
+      close.style.cssText = 'flex:0 0 auto;width:26px;height:26px;padding:0;border-radius:50%;background:transparent;border:1px solid rgba(255,255,255,0.25);color:#e5e5e5;font-size:15px;line-height:1;cursor:pointer';
+      close.addEventListener('click', hideSyncNotice);
+      syncBadge.appendChild(close);
+      document.body.appendChild(syncBadge);
+    }
+    syncBadge.querySelector('#seriesSyncText').textContent = text;
+    syncBadge.style.display = 'flex';
+  }
+
+  function hideSyncNotice() {
+    if (syncBadge) syncBadge.style.display = 'none';
+  }
+
+  function reportSyncFailure() {
+    syncNotice('Saved in this browser only \u2014 GitHub could not be reached. It will sync on the next save.');
+    syncListeners.forEach(function (fn) { try { fn(false); } catch (e) {} });
+  }
+
+  function reportSyncOk() {
+    hideSyncNotice();
+    syncListeners.forEach(function (fn) { try { fn(true); } catch (e) {} });
+  }
+
   function patchProgress(creds, store) {
     var gistData = { files: {} };
     gistData.files[GIST_FILENAME] = { content: JSON.stringify(store, null, 2) };
@@ -552,17 +609,21 @@ var SeriesAuth = (function () {
         var source = remote || readLocal();
         var file = buildFile(source, build(source).episodes);
         writeLocal(file);
-        return patchProgress(creds, file);
-      }, function (e) {
+        return patchProgress(creds, file).then(function (d) {
+          reportSyncOk();
+          return d;
+        });      }, function (e) {
         // Unreadable remote: leave it alone rather than overwrite it with this
         // browser's copy. The local one is already saved.
         console.warn('Progress not synced:', e && e.message);
+        reportSyncFailure();
         return null;
       });
     });
     // Autosave failures stay out of the way of the next write.
     writeQueue = writeQueue.catch(function (e) {
       console.error('Save error:', e && e.message);
+      reportSyncFailure();
       return null;
     });
     return writeQueue;
@@ -572,6 +633,21 @@ var SeriesAuth = (function () {
     if (suppressWrites) return writeQueue;
     return commit(creds, function (base) {
       return mergeProgress(base, progressData);
+    });
+  }
+
+  // Forget everything saved for one show, leaving the others alone.
+  function removeSeries(creds, url) {
+    var key = seriesKey(url);
+    return commit(creds, function (base) {
+      var store = normalize(base);
+      Object.keys(store.episodes).forEach(function (episode) {
+        if (seriesKey(episode) === key) delete store.episodes[episode];
+      });
+      if (store.last && !store.episodes[store.last]) store.last = recentUrl(store);
+      store.progress = store.last ? store.episodes[store.last].progress : 0;
+      store.url = store.last || null;
+      return store;
     });
   }
 
@@ -593,9 +669,12 @@ var SeriesAuth = (function () {
         var source = remote || readLocal();
         var file = buildFile(source, forget(source).episodes);
         writeLocal(file);
-        return patchProgress(creds, file);
-      });
+        return patchProgress(creds, file).then(function (d) {
+          reportSyncOk();
+          return d;
+        });      });
     });
+    done.catch(reportSyncFailure);
     writeQueue = done.catch(function (e) {
       console.error('Clear error:', e && e.message);
       return null;
@@ -647,6 +726,104 @@ var SeriesAuth = (function () {
         });
     }
     attempt();
+  }
+
+  // How many titles this site is holding a position for.
+  function savedCount() {
+    return Object.keys(normalize(readLocal()).episodes).length;
+  }
+
+  function isSaved(url) {
+    return !!normalize(readLocal()).episodes[absolute(url)];
+  }
+
+  // Whether anything under a folder has a saved position — i.e. this show has
+  // been started, even if the page you clicked is not the saved one.
+  function hasSavedUnder(prefix) {
+    var key = absolute(prefix);
+    return Object.keys(normalize(readLocal()).episodes).some(function (url) {
+      return url.indexOf(key) === 0;
+    });
+  }
+
+  // Asked when someone leaves for another title: keep the saves and add this
+  // one, or wipe them and start fresh. cb('keep' | 'clear' | 'cancel').
+  function askKeepOrClear(options, cb) {
+    if (document.getElementById('seriesSwitchOverlay')) return;
+    var opener = document.activeElement;
+    var unit = options.unit || 'titles';
+    var word = options.count === 1 ? unit.replace(/s$/, '') : unit;
+
+    var overlay = document.createElement('div');
+    overlay.id = 'seriesSwitchOverlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'ssTitle');
+    overlay.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:99999', 'padding:16px', 'box-sizing:border-box',
+      'background:rgba(0,0,0,0.88)', 'backdrop-filter:blur(10px)', '-webkit-backdrop-filter:blur(10px)',
+      'display:flex', 'align-items:center', 'justify-content:center', 'overflow-y:auto',
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
+    ].join(';');
+
+    var card = document.createElement('div');
+    card.style.cssText = 'width:min(430px,92vw);background:#141414;border:1px solid #333;border-radius:16px;padding:32px 28px;box-shadow:0 20px 60px rgba(0,0,0,0.7);color:#e5e5e5;box-sizing:border-box;margin:auto';
+    card.innerHTML = [
+      '<h2 id="ssTitle" style="margin:0 0 8px;font-size:21px;font-weight:800;color:#fff">Start fresh?</h2>',
+      '<p style="margin:0 0 22px;color:#a5a5a5;font-size:14px;line-height:1.45">',
+      'You have <strong style="color:#e5e5e5">' + options.count + ' ' + word + '</strong> saved.',
+      ' Watching <strong style="color:#e5e5e5">' + String(options.title).replace(/[<>&]/g, '') + '</strong> can keep them',
+      ' or clear them first.',
+      '</p>'
+    ].join('');
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    function close(choice) {
+      document.removeEventListener('keydown', onKey, true);
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      if (opener && opener.focus) { try { opener.focus(); } catch (e) {} }
+      if (typeof cb === 'function') cb(choice);
+    }
+
+    function onKey(event) {
+      if (event.key === 'Escape' || event.key === 'Esc') {
+        event.preventDefault();
+        close('cancel');
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      var items = card.querySelectorAll('button');
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+
+    var keep = document.createElement('button');
+    keep.type = 'button';
+    keep.textContent = 'Keep them and watch';
+    keep.style.cssText = 'display:block;width:100%;padding:13px;border:none;border-radius:8px;background:#e50914;color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:10px';
+    keep.addEventListener('click', function () { close('keep'); });
+
+    var clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = 'Clear my saves';
+    clear.style.cssText = 'display:block;width:100%;padding:12px;border:1px solid rgba(229,9,20,0.6);border-radius:8px;background:transparent;color:#f2b4b8;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:10px';
+    clear.addEventListener('click', function () { close('clear'); });
+
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Stay here';
+    cancel.style.cssText = 'display:block;width:100%;padding:10px;border:none;border-radius:8px;background:transparent;color:#8f8f8f;font-size:13px;cursor:pointer';
+    cancel.addEventListener('click', function () { close('cancel'); });
+
+    card.appendChild(keep);
+    card.appendChild(clear);
+    card.appendChild(cancel);
+
+    document.addEventListener('keydown', onKey, true);
+    keep.focus();
   }
 
   // Gist sync first: a signed-in viewer goes straight through, a guest is
@@ -954,6 +1131,7 @@ var SeriesAuth = (function () {
     verify: verify,
     fetchProgress: fetchProgress,
     fetchLibrary: fetchLibrary,
+    removeSeries: removeSeries,
     writeProgress: writeProgress,
     clearProgress: clearProgress,
     clearProgressWithVerification: clearProgressWithVerification,
@@ -961,10 +1139,17 @@ var SeriesAuth = (function () {
     hasProgress: hasProgress,
     readLocal: readLocal,
     seriesKey: seriesKey,
+    savedCount: savedCount,
+    isSaved: isSaved,
+    hasSavedUnder: hasSavedUnder,
+    askKeepOrClear: askKeepOrClear,
     progressLimit: progressLimit,
     limitChoices: LIMIT_CHOICES,
     setProgressLimit: setProgressLimit,
     isSignedIn: function () { return !!get(); },
+    onSyncChange: function (fn) {
+      if (typeof fn === 'function') syncListeners.push(fn);
+    },
     isGuestMode: isGuestMode,
     setGuestMode: setGuestMode,
     setSuppressWrites: function (value) { suppressWrites = !!value; },
