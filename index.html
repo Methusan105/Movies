@@ -30,7 +30,7 @@
         <section id="progressPanel" class="progress-panel" aria-labelledby="progressTitle">
           <h2 id="progressTitle">Saved progress</h2>
           <p>
-            <span id="savedCount">0</span> movies saved
+            <span id="savedCount">0</span> <span id="savedUnit">movies</span> saved
             <span id="progressSource" class="progress-source"></span>
             <span class="dot">&middot;</span>
             keep the last
@@ -269,16 +269,18 @@
       (SeriesAuth.limitChoices || []).forEach(function (value) {
         var option = document.createElement('option');
         option.value = String(value);
-        option.textContent = value + ' movies';
+        option.textContent = String(value);
         select.appendChild(option);
       });
 
       function render() {
         select.value = String(SeriesAuth.progressLimit());
         SeriesAuth.fetchLibrary(SeriesAuth.get(), function (all) {
-          count.textContent = String((all || []).filter(function (item) {
+          var shown = (all || []).filter(function (item) {
             return new URL(item.url, window.location.href).pathname.indexOf('/Movies/') === 0;
-          }).length);
+          });
+          count.textContent = String(shown.length);
+          document.getElementById('savedUnit').textContent = shown.length === 1 ? 'movie' : 'movies';
           var source = document.getElementById('progressSource');
           if (source) {
             source.textContent = SeriesAuth.progressSource() === 'gist' ? '\u00b7 from GitHub' : '\u00b7 saved in this browser';
