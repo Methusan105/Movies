@@ -31,6 +31,7 @@
           <h2 id="progressTitle">Saved progress</h2>
           <p>
             <span id="savedCount">0</span> movies saved
+            <span id="progressSource" class="progress-source"></span>
             <span class="dot">&middot;</span>
             keep the last
             <select id="progressLimit" aria-label="How many movies to remember"></select>
@@ -276,6 +277,10 @@
           count.textContent = String((all || []).filter(function (item) {
             return new URL(item.url, window.location.href).pathname.indexOf('/Movies/') === 0;
           }).length);
+          var source = document.getElementById('progressSource');
+          if (source) {
+            source.textContent = SeriesAuth.progressSource() === 'gist' ? '\u00b7 from GitHub' : '\u00b7 saved in this browser';
+          }
         });
       }
       panelRender = render;
