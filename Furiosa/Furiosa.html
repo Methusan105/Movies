@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Watch Furiosa A Mad Max Saga on Movies." />
+  <link rel="icon" href="/Movies/assets/favicon.svg" type="image/svg+xml" />
+  <meta property="og:site_name" content="Movies" />
+  <meta property="og:type" content="video.movie" />
+  <meta property="og:title" content="Furiosa A Mad Max Saga — Movies" />
+  <meta property="og:description" content="Watch Furiosa A Mad Max Saga on Movies." />
+  <meta property="og:image" content="https://methusan105.github.io/Movies/images/bg.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <title>Furiosa A Mad Max Saga — Movies</title>
+  <link href="https://vjs.zencdn.net/8.16.1/video-js.css" rel="stylesheet" />
+  <script src="https://vjs.zencdn.net/8.16.1/video.min.js"></script>
+  <script src="/Movies/Playback.js"></script>
+  <script src="https://cdn.sc.gl/videojs-hotkeys/latest/videojs.hotkeys.min.js"></script>
+  <link rel="stylesheet" href="/Movies/assets/css/player.css" />
+</head>
+<body>
+  <div class="video-container">
+    <a class="back-btn" href="/Movies/index.html">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      <span>Movies</span>
+    </a>
+    <video
+      id="my-video"
+      class="video-js vjs-fluid"
+      controls
+      preload="metadata"
+      playsinline
+    >
+      <track kind="subtitles" src="" srclang="en" label="English" default>
+      <p class="vjs-no-js">
+        To view this video please enable JavaScript, and consider upgrading to a
+        web browser that
+        <a href="https://videojs.com/html5-video-support/" target="_blank">supports HTML5 video</a>
+      </p>
+    </video>
+    <div class="player-footer">
+      <button class="clear-btn" type="button" onclick="clearGistProgress()">Clear Progress</button>
+      <button class="preload-btn" type="button" onclick="downloadVideo()">Download Video</button>
+    </div>
+    <p class="hint">Space: Play/Pause &bull; &larr; &rarr;: Seek 5s &bull; F: Fullscreen &bull; M: Mute &bull; C: Subs &bull; &uarr; &darr;: Volume</p>
+  </div>
+  <script>
+    var video = document.getElementById('my-video');
+    var pageLoadTime = new Date().getTime();
+    var saveInterval = 120000;
+
+    var sources = [
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-0.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-1.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-2.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-3.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-4.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-5.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-6.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-7.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-8.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-9.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-10.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-11.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-12.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-13.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/FAMMS/Furiosa.A.Mad.Max.Saga.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX-14.mp4', type: 'video/mp4' }
+    ];
+
+    var currentSourceIndex = 0;
+
+    var player = videojs('my-video', {
+      autoplay: false,
+      responsive: true,
+      fluid: true,
+      sources: [sources[currentSourceIndex]]
+    });
+
+    player.on('ended', function() {
+      currentSourceIndex = (currentSourceIndex + 1) % sources.length;
+      player.src(sources[currentSourceIndex]);
+      player.play();
+    });
+
+    function handleNetworkError() {
+      console.log('A network error has occurred. Refreshing video...');
+      sessionStorage.setItem('videoProgress', player.currentTime());
+      player.src(sources[currentSourceIndex]);
+      player.one('loadeddata', function() {
+        var savedProgress = sessionStorage.getItem('videoProgress');
+        if (savedProgress) {
+          player.currentTime(parseFloat(savedProgress));
+          sessionStorage.removeItem('videoProgress');
+        }
+        player.play();
+      });
+    }
+
+    player.on('error', handleNetworkError);
+
+    player.on('useractive', function() {
+      player.controlBar.show();
+    });
+
+    player.on('userinactive', function() {
+      player.controlBar.hide();
+    });
+
+    document.addEventListener('keydown', function(event) {
+      if (event.key === " ") { event.preventDefault(); togglePause(); }
+      if (event.key === "f") { fullscr(); }
+      if (event.key === "ArrowLeft") { seekBackward(); }
+      if (event.key === "ArrowRight") { seekForward(); }
+      if (event.key === "m" || event.key === "M") { toggleMute(); }
+      if (event.key === "c" || event.key === "C") { toggleCaptions(); }
+      if (event.key === "ArrowUp") { volumeUp(); }
+      if (event.key === "ArrowDown") { volumeDown(); }
+      if (event.key === "Enter") { togglePause(); }
+    });
+
+    function togglePause() { if (player.paused()) player.play(); else player.pause(); }
+    function fullscr() { if (player.isFullscreen()) player.exitFullscreen(); else player.requestFullscreen(); }
+    function seekForward() { player.currentTime(player.currentTime() + 5); }
+    function seekBackward() { player.currentTime(player.currentTime() - 5); }
+    function toggleMute() { player.muted(!player.muted()); }
+    function toggleCaptions() { var tracks = player.textTracks(); for (var i = 0; i < tracks.length; i++) { if (tracks[i].kind === "captions" || tracks[i].kind === "subtitles") { tracks[i].mode = (tracks[i].mode === "showing") ? "hidden" : "showing"; } } }
+    function volumeUp() { player.volume(Math.min(1, player.volume() + 0.1)); }
+    function volumeDown() { player.volume(Math.max(0, player.volume() - 0.1)); }
+
+    document.addEventListener('DOMContentLoaded', function () {
+    var isVideoPaused = false;
+    var pendingSeek = null;
+
+    player.on('loadedmetadata', function () {
+      if (pendingSeek == null) return;
+      try { player.currentTime(pendingSeek); } catch (e) {}
+      pendingSeek = null;
+    });
+
+    // Guests watch straight away; progress is local until a gist is connected.
+    // A split film resumes in the part it was left in, not the first one.
+    SeriesAuth.require(function () {
+      // Wait for the player before swapping sources, or its initial source
+      // lands afterwards and wins.
+      player.ready(function () { restoreSession(); });
+      function restoreSession() {
+      SeriesAuth.fetchProgress(SeriesAuth.get(), function (saved) {
+        if (!saved || !saved.progress) return;
+        var part = typeof saved.part === 'number' ? saved.part : 0;
+        var split = typeof currentSourceIndex === 'number' &&
+          typeof sources !== 'undefined' && sources[part];
+        if (split) {
+          currentSourceIndex = part;
+          pendingSeek = saved.progress;
+          player.src(sources[part]);
+          return;
+        }
+        if (player.readyState() >= 1) {
+          try { player.currentTime(saved.progress); } catch (e) {}
+        } else {
+          pendingSeek = saved.progress;
+        }
+      });
+      }
+    });
+
+    player.on('timeupdate', function () {
+      if (player.paused() && !isVideoPaused) { isVideoPaused = true; saveProgress(); }
+    });
+    player.on('play', function () { isVideoPaused = false; });
+    setInterval(saveProgress, saveInterval);
+
+    function saveProgress() {
+      SeriesAuth.writeProgress(SeriesAuth.get(), {
+        "progress": player.currentTime(),
+        "url": window.location.href,
+        "duration": typeof player.duration === 'function' ? player.duration() : null,
+        "part": typeof currentSourceIndex === 'number' ? currentSourceIndex : null,
+        "timeOnPage": (new Date().getTime() - pageLoadTime) / 1000
+      });
+    }
+  });
+
+    function downloadVideo() {
+      var videoUrl = sources[currentSourceIndex].src;
+      var fileName = videoUrl.split('/').pop() || 'video.mp4';
+      var a = document.createElement('a');
+      a.href = videoUrl;
+      a.download = fileName;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+  </script>
+</body>
+</html>

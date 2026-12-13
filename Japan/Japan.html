@@ -31,7 +31,6 @@
       preload="metadata"
       playsinline
     >
-      <source src="https://spyderrock.com/3JH49784-Japan2023.mkv" type="video/mp4" />
       <track kind="subtitles" src="" srclang="en" label="English" default>
       <p class="vjs-no-js">
         To view this video please enable JavaScript, and consider upgrading to a
@@ -46,13 +45,88 @@
     <p class="hint">Space: Play/Pause &bull; &larr; &rarr;: Seek 5s &bull; F: Fullscreen &bull; M: Mute &bull; C: Subs &bull; &uarr; &darr;: Volume</p>
   </div>
   <script>
-var video = document.getElementById('my-video');
-var player = videojs("my-video");
-var spacePressed = false;
-var pageLoadTime = new Date().getTime();
-var saveInterval = 120000;
+    var video = document.getElementById('my-video');
+    var pageLoadTime = new Date().getTime();
+    var saveInterval = 120000;
 
-document.addEventListener('DOMContentLoaded', function () {
+    var sources = [
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-0.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-1.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-2.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-3.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-4.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-5.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-6.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-7.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-8.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-9.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-10.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-11.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-12.mp4', type: 'video/mp4' },
+      { src: 'https://github.com/Methusan105/Movies/releases/download/JP/Japan__2023_-13.mp4', type: 'video/mp4' }
+    ];
+
+    var currentSourceIndex = 0;
+
+    var player = videojs('my-video', {
+      autoplay: false,
+      responsive: true,
+      fluid: true,
+      sources: [sources[currentSourceIndex]]
+    });
+
+    player.on('ended', function() {
+      currentSourceIndex = (currentSourceIndex + 1) % sources.length;
+      player.src(sources[currentSourceIndex]);
+      player.play();
+    });
+
+    function handleNetworkError() {
+      console.log('A network error has occurred. Refreshing video...');
+      sessionStorage.setItem('videoProgress', player.currentTime());
+      player.src(sources[currentSourceIndex]);
+      player.one('loadeddata', function() {
+        var savedProgress = sessionStorage.getItem('videoProgress');
+        if (savedProgress) {
+          player.currentTime(parseFloat(savedProgress));
+          sessionStorage.removeItem('videoProgress');
+        }
+        player.play();
+      });
+    }
+
+    player.on('error', handleNetworkError);
+
+    player.on('useractive', function() {
+      player.controlBar.show();
+    });
+
+    player.on('userinactive', function() {
+      player.controlBar.hide();
+    });
+
+    document.addEventListener('keydown', function(event) {
+      if (event.key === " ") { event.preventDefault(); togglePause(); }
+      if (event.key === "f") { fullscr(); }
+      if (event.key === "ArrowLeft") { seekBackward(); }
+      if (event.key === "ArrowRight") { seekForward(); }
+      if (event.key === "m" || event.key === "M") { toggleMute(); }
+      if (event.key === "c" || event.key === "C") { toggleCaptions(); }
+      if (event.key === "ArrowUp") { volumeUp(); }
+      if (event.key === "ArrowDown") { volumeDown(); }
+      if (event.key === "Enter") { togglePause(); }
+    });
+
+    function togglePause() { if (player.paused()) player.play(); else player.pause(); }
+    function fullscr() { if (player.isFullscreen()) player.exitFullscreen(); else player.requestFullscreen(); }
+    function seekForward() { player.currentTime(player.currentTime() + 5); }
+    function seekBackward() { player.currentTime(player.currentTime() - 5); }
+    function toggleMute() { player.muted(!player.muted()); }
+    function toggleCaptions() { var tracks = player.textTracks(); for (var i = 0; i < tracks.length; i++) { if (tracks[i].kind === "captions" || tracks[i].kind === "subtitles") { tracks[i].mode = (tracks[i].mode === "showing") ? "hidden" : "showing"; } } }
+    function volumeUp() { player.volume(Math.min(1, player.volume() + 0.1)); }
+    function volumeDown() { player.volume(Math.max(0, player.volume() - 0.1)); }
+
+    document.addEventListener('DOMContentLoaded', function () {
     var isVideoPaused = false;
     var pendingSeek = null;
 
@@ -106,17 +180,9 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
-            
     function downloadVideo() {
-      var video = document.getElementById('my-video');
-      var sourceEl = video.querySelector('source');
-      if (!sourceEl) {
-        alert('No video source found');
-        return;
-      }
-      var videoUrl = sourceEl.src;
+      var videoUrl = sources[currentSourceIndex].src;
       var fileName = videoUrl.split('/').pop() || 'video.mp4';
-      
       var a = document.createElement('a');
       a.href = videoUrl;
       a.download = fileName;
@@ -126,7 +192,7 @@ document.addEventListener('DOMContentLoaded', function () {
       a.click();
       document.body.removeChild(a);
     }
-</script>
+  </script>
 
 </body>
 </html>
