@@ -20,7 +20,7 @@ on:
       split_mb:
         description: "Target size of each part in MiB (GitHub rejects anything over 2048)"
         required: true
-        default: "2000"
+        default: "1800"
         type: string
       skip_existing:
         description: "Leave a release alone when it already holds <Name>-0.mp4"
@@ -216,20 +216,36 @@ jobs:
           # The MP4 written here is never bigger than what the archive held, so
           # sizing the segments by the source errs towards smaller parts. 2000 MiB
           # nominal keeps every part inside GitHub's 2048 limit.
-          seg=$(python3 -c "print(max(60, int($SPLIT_MB * float('$duration') / max(1, $size_mb))))")
-          echo "$video is ${size_mb} MiB over ${duration}s; cutting every ${seg}s"
-          mkdir -p parts
-          ffmpeg -nostdin -loglevel error -y -i "$video" \
-            -map 0:v:0 -map '0:a:0?' -c:v copy "${audio_args[@]}" \
-            -max_muxing_queue_size 4096 -f segment -segment_time "$seg" \
-            -reset_timestamps 1 -segment_start_number 0 \
-            -segment_format mp4 "parts/${base}-%d.mp4"
+          target=$SPLIT_MB
+          for attempt in 1 2 3; do
+            seg=$(python3 -c "print(max(60, int($target * float('$duration') / max(1, $size_mb))))")
+            echo "$video is ${size_mb} MiB over ${duration}s; cutting every ${seg}s at a ${target} MiB target"
+            rm -rf parts && mkdir -p parts
+            ffmpeg -nostdin -loglevel error -y -i "$video" \
+              -map 0:v:0 -map '0:a:0?' -c:v copy "${audio_args[@]}" \
+              -max_muxing_queue_size 4096 -f segment -segment_time "$seg" \
+              -reset_timestamps 1 -segment_start_number 0 \
+              -segment_format mp4 "parts/${base}-%d.mp4"
+            # A segment only ends on a keyframe, so the last part of a cut can run
+            # past its target and GitHub refuses anything at or over 2 GiB. Ten
+            # percent off the target and try again rather than fail the release.
+            big=$(find parts -name '*.mp4' -size +2047M -print -quit)
+            if [ -z "$big" ]; then
+              break
+            fi
+            echo "$(basename "$big") came out over 2 GiB; retrying at a smaller target"
+            target=$(( target * 85 / 100 ))
+            if [ "$attempt" = 3 ]; then
+              echo "::error::still over GitHub's 2 GiB per-asset limit after three cuts"
+              exit 1
+            fi
+          done
           rm -rf work
           ls -lh parts
           for f in parts/*.mp4; do
-            mb=$(( $(stat -c%s "$f") / 1048576 ))
-            if [ "$mb" -gt 2048 ]; then
-              echo "::error::$(basename "$f") is ${mb} MiB, over GitHub's limit"
+            bytes=$(stat -c%s "$f")
+            if [ "$bytes" -ge 2147483648 ]; then
+              echo "::error::$(basename "$f") is $bytes bytes, and GitHub rejects 2147483648 or more"
               exit 1
             fi
           done
