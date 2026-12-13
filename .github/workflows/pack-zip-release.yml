@@ -72,11 +72,9 @@ jobs:
             exit 1
           fi
           printf 'packing: %s\n' "${tags[*]}"
-          {
-            echo "matrix<<PACK_MATRIX"
-            printf '%s\n' "${tags[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0)) | {tag: .}'
-            echo "PACK_MATRIX"
-          } >> "$GITHUB_OUTPUT"
+          json=$(printf '%s\n' "${tags[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0)) | map({tag: .})')
+          echo "matrix=$json" >> "$GITHUB_OUTPUT"
+          echo "matrix is $json"
 
   pack:
     name: ${{ matrix.tag }}
