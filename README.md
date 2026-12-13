@@ -17,7 +17,7 @@ subs-inbox/                 drop subtitles here, see "Subtitles" below
 .github/workflows           torrent download, subtitle import, deploy
 ```
 
-52 films, one folder each.
+56 films, one folder each.
 
 ## How a film plays
 
