@@ -217,8 +217,12 @@ jobs:
           echo "video=$video"
           base=$(basename "$video")
           base=${base%.*}
-          base=$(printf '%s' "$base" | sed -E 's/([. _-]+(2160p|1080p|720p|4k|uhd|web-?dl|webrip|bluray|brrip|hdr|x265|x264|hevc|aac|10bit|remux))+$//I')
-          base=${base//[^A-Za-z0-9._-]/_}
+          # Keep a year, drop brackets around it and every release tag the groups
+          # add: "Japan (2023) [1080p]" should end up as "Japan.2023", not
+          # "Japan__2023__1080p_".
+          base=$(printf '%s' "$base" | sed -E 's/[\[(]/./g; s/[\])]/./g')
+          base=$(printf '%s' "$base" | sed -E 's/([. _-]+(2160p|1080p|720p|4k|uhd|web-?dl|webrip|bluray|brrip|hdr|dv|dolby|atmos|ddp[0-9.]*|dd[0-9.]*|x265|x264|h[.]?265|h[.]?264|hevc|avc|aac|ac3|dts|10bit|8bit|remux|proper|repack|full|yts|yify|flux|rarbg))+$//I')
+          base=$(printf '%s' "$base" | sed -E 's/[^A-Za-z0-9._-]+/./g; s/[.][.]+/./g; s/^[._-]+//; s/[._-]+$//')
           echo "base=$base"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "video=$video" >> "$GITHUB_OUTPUT"
