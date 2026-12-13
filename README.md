@@ -69,8 +69,11 @@ by `Pack a zip release into playable parts`:
 
 ```bash
 gh workflow run pack-zip-release.yml --ref main \
-  -f release_tag=MR -f name=MASTER -f split_mb=2000
+  -f releases="MR AM4 C2" -f split_mb=2000 -f max_parallel=3
 ```
+
+Leave `releases` empty and it packs every release that still holds a split zip
+and has no numbered parts yet, one runner each.
 
 It joins the chunks, extracts the video, remuxes to MP4 with AAC audio (copying
 the audio when it already is AAC) and cuts it into `<Name>-0.mp4`, `<Name>-1.mp4`
