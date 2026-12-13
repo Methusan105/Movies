@@ -62,8 +62,21 @@ at. `.github/scripts/import-subs.py` does the same from a shell with
 
 `Download Torrents with aria2c` takes up to five torrent or magnet URLs, downloads
 them and publishes the files to a `torrents` release, which is the staging point
-before a film gets its own tag and page. Splitting large files into parts and
-writing the page are manual steps.
+before a film gets its own tag and page. Writing the page stays a manual step.
+
+A film that arrived as a split zip (`Name.zip.001`, `.002`, …) is made playable
+by `Pack a zip release into playable parts`:
+
+```bash
+gh workflow run pack-zip-release.yml --ref main \
+  -f release_tag=MR -f name=MASTER -f split_mb=2000
+```
+
+It joins the chunks, extracts the video, remuxes to MP4 with AAC audio (copying
+the audio when it already is AAC) and cuts it into `<Name>-0.mp4`, `<Name>-1.mp4`
+… under 2000 MiB each, uploading them back into the same release. The run summary
+prints the `sources` block to paste into the film's page. The zip parts stay where
+they are, so a release that used 25 GiB will use 50 GiB once it is packed.
 
 ## Deploying
 

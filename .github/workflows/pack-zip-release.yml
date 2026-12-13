@@ -1,0 +1,224 @@
+name: Pack a zip release into playable parts
+
+# Some films in here are stored as a split zip (Name.zip.001, .002, ...) because
+# they were uploaded whole. A page cannot play that, so this joins the parts,
+# extracts the video, remuxes it to MP4 with AAC audio and cuts it into ~2 GB
+# parts named <Name>-0.mp4, <Name>-1.mp4 ... which is the shape every page on the
+# site already expects. The parts go back into the same release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release holding the split zip (e.g. FAMMS)"
+        required: true
+        type: string
+      name:
+        description: "Base name for the parts (e.g. Furiosa.A.Mad.Max.Saga.2024); empty derives it from the archive"
+        required: false
+        default: ""
+        type: string
+      split_mb:
+        description: "Target size of each part in MiB (GitHub rejects anything over 2048)"
+        required: true
+        default: "2000"
+        type: string
+      skip_existing:
+        description: "Leave the release alone when it already holds <Name>-0.mp4"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pack-zip-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ secrets.TOKEN || secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.release_tag }}
+      NAME: ${{ inputs.name }}
+      SPLIT_MB: ${{ inputs.split_mb }}
+      SKIP: ${{ inputs.skip_existing }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Make room for the archive
+        uses: easimon/maximize-build-space@v10
+        with:
+          root-reserve-mb: 4096
+          remove-dotnet: true
+          remove-android: true
+          remove-haskell: true
+          remove-codeql: true
+          remove-docker-images: true
+
+      - name: Install ffmpeg and unzip
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq ffmpeg unzip p7zip-full || true
+          command -v ffmpeg >/dev/null || {
+            echo "apt had no ffmpeg here; taking the static build"
+            curl -fsSL --retry 3 -o /tmp/ffmpeg.tar.xz \
+              https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+            tar -xJf /tmp/ffmpeg.tar.xz -C /tmp
+            dir=$(find /tmp -maxdepth 1 -type d -name 'ffmpeg-*-static' | head -n 1)
+            sudo install -m 0755 "$dir/ffmpeg" "$dir/ffprobe" /usr/local/bin/
+          }
+          command -v ffmpeg >/dev/null && command -v unzip >/dev/null
+          ffmpeg -version | head -n 1
+          df -h / | tail -n 1
+
+      - name: Skip when the parts are already there
+        id: check
+        run: |
+          set -euo pipefail
+          if [ "$SKIP" = "true" ]; then
+            if [ -n "$NAME" ] && gh release view "$TAG" --repo "$REPO" --json assets \
+                --jq '.assets[].name' | grep -qx "${NAME}-0.mp4"; then
+              echo "done=true" >> "$GITHUB_OUTPUT"
+              echo "\`$TAG\` already holds ${NAME}-0.mp4; nothing to do."
+              exit 0
+            fi
+          fi
+          echo "done=false" >> "$GITHUB_OUTPUT"
+
+      - name: Download the zip parts
+        if: steps.check.outputs.done != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p dl
+          gh release download "$TAG" --repo "$REPO" --dir dl --clobber \
+            --pattern '*.zip.*' --pattern '*.zip' || true
+          ls -lh dl | head -20
+          test -n "$(ls -A dl)" || { echo "::error::$TAG holds no zip assets"; exit 1; }
+
+      - name: Join and extract
+        if: steps.check.outputs.done != 'true'
+        run: |
+          set -euo pipefail
+          first=$(ls dl/*.zip.001 2>/dev/null | head -n 1 || true)
+          if [ -n "$first" ]; then
+            prefix=${first%.001}
+            mapfile -t chunks < <(ls "${prefix}".* | sort)
+            echo "joining ${#chunks[@]} chunk(s) of $(basename "$prefix")"
+            cat "${chunks[@]}" > archive.zip
+          else
+            single=$(ls dl/*.zip | head -n 1)
+            echo "single zip: $single"
+            cp "$single" archive.zip
+          fi
+          ls -lh archive.zip
+          mkdir -p work
+          if unzip -o -q archive.zip -d work; then
+            echo "unzipped"
+          else
+            echo "unzip failed; trying 7z"
+            7z x -y -owork archive.zip >/dev/null
+          fi
+          find work -type f -size +100M -printf '%s %p\n' | sort -rn | head -5
+          du -sh work
+
+      - name: Pick the film and name its parts
+        if: steps.check.outputs.done != 'true'
+        id: pick
+        run: |
+          set -euo pipefail
+          video=$(find work -type f \( -iname '*.mkv' -o -iname '*.mp4' -o -iname '*.avi' \
+            -o -iname '*.m4v' -o -iname '*.mov' \) -printf '%s %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
+          test -n "$video" || { echo "::error::the archive holds no video file"; exit 1; }
+          echo "video=$video"
+          base="$NAME"
+          if [ -z "$base" ]; then
+            base=$(basename "$video")
+            base=${base%.*}
+            base=$(printf '%s' "$base" | sed -E 's/([. _-]+(2160p|1080p|720p|4k|uhd|web-?dl|webrip|bluray|brrip|hdr|x265|x264|hevc|aac|10bit|remux))+$//I')
+            base=${base//[^A-Za-z0-9._-]/_}
+          fi
+          echo "base=$base"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "video=$video" >> "$GITHUB_OUTPUT"
+
+      - name: Remux to MP4 with AAC audio
+        if: steps.check.outputs.done != 'true'
+        run: |
+          set -euo pipefail
+          video="${{ steps.pick.outputs.video }}"
+          acodec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$video")
+          echo "source audio: ${acodec:-none}"
+          if [ "$acodec" = "aac" ]; then
+            audio_args=(-c:a copy)
+          else
+            # Everything on the site plays in a browser, so the audio has to be
+            # AAC whatever the archive carried.
+            audio_args=(-c:a aac -b:a 192k -ac 2)
+          fi
+          ffmpeg -nostdin -loglevel error -y -i "$video" \
+            -map 0:v:0 -map '0:a:0?' \
+            -c:v copy "${audio_args[@]}" \
+            -movflags +faststart -max_muxing_queue_size 4096 \
+            film.mp4
+          ls -lh film.mp4
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,channels -of csv=p=0 film.mp4
+
+      - name: Cut it into parts
+        if: steps.check.outputs.done != 'true'
+        run: |
+          set -euo pipefail
+          base="${{ steps.pick.outputs.base }}"
+          bytes=$(stat -c%s film.mp4)
+          size_mb=$(( bytes / 1048576 ))
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 film.mp4)
+          # A segment boundary only lands on a keyframe, so aim a little under the
+          # cap: 2000 MiB nominal keeps every part inside GitHub's 2048 limit.
+          seg=$(python3 -c "print(max(60, int($SPLIT_MB * float('$duration') / max(1, $size_mb))))")
+          echo "film.mp4 is ${size_mb} MiB over ${duration}s; cutting every ${seg}s"
+          mkdir -p parts
+          ffmpeg -nostdin -loglevel error -y -i film.mp4 -c copy -map 0 \
+            -f segment -segment_time "$seg" -reset_timestamps 1 \
+            -segment_start_number 0 "parts/${base}-%d.mp4"
+          ls -lh parts
+          for f in parts/*.mp4; do
+            mb=$(( $(stat -c%s "$f") / 1048576 ))
+            if [ "$mb" -gt 2048 ]; then
+              echo "::error::$(basename "$f") is ${mb} MiB, over GitHub's limit"
+              exit 1
+            fi
+          done
+          {
+            echo "### $TAG packed"
+            echo ""
+            echo "| part | size |"
+            echo "| --- | --- |"
+            for f in parts/*.mp4; do echo "| $(basename "$f") | $(( $(stat -c%s "$f") / 1048576 )) MiB |"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the parts
+        if: steps.check.outputs.done != 'true'
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" parts/*.mp4 --repo "$REPO" --clobber
+          gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -c '\.mp4$'
+          echo "page sources for ${{ steps.pick.outputs.base }}:"
+          for f in parts/*.mp4; do
+            echo "      { src: 'https://github.com/${REPO}/releases/download/${TAG}/$(basename "$f")', type: 'video/mp4' },"
+          done | tee /tmp/sources.txt
+          {
+            echo ""
+            echo "Sources block for the page:"
+            echo ""
+            echo '```javascript'
+            cat /tmp/sources.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
