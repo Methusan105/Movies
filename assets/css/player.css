@@ -9,7 +9,7 @@
   --muted:#a5a5a5;
   --radius:16px;
   /* Room the player leaves below itself for footer, hint and padding. */
-  --player-chrome:168px;
+  --player-chrome:232px;
   --player-max-w:1400px;
 }
 html,body{
@@ -108,6 +108,22 @@ video#my-video{
   box-shadow:0 6px 20px rgba(0,0,0,0.4);cursor:pointer;font-size:14px;color:#e5e5e5;
 }
 @media(max-width:640px){.sign-out-btn--floating{right:12px;bottom:12px;}}
+.progress-badge{
+  position:absolute;top:12px;left:12px;z-index:10;padding:7px 12px;border-radius:999px;
+  background:rgba(0,0,0,0.7);border:1px solid var(--glass-border);color:var(--text);
+  font-family:var(--mono);font-size:13px;letter-spacing:0.02em;
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:none;
+}
+.muted-notice{
+  position:absolute;left:50%;bottom:62px;transform:translateX(-50%);z-index:10;
+  margin:0;padding:6px 12px;border-radius:999px;width:max-content;max-width:calc(100% - 32px);
+  background:rgba(0,0,0,0.6);border:1px solid var(--glass-border);color:var(--text);
+  font-size:12px;text-align:center;
+}
+.refresh-btn{
+  padding:9px 16px;background:transparent;color:var(--text);border:1px solid var(--glass-border);border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;transition:all 0.2s}
+.refresh-btn:hover:not(:disabled){color:#fff;border-color:#fff;background:rgba(255,255,255,0.07)}
+.refresh-btn:disabled{cursor:progress;opacity:0.7}
 .preload-btn{
   padding:9px 16px;background:linear-gradient(135deg,#007bff,#0056b3);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:800;transition:all 0.2s;box-shadow:0 0 24px rgba(0,123,255,0.4)}
 .preload-btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,123,255,0.55)}
@@ -132,12 +148,13 @@ video#my-video{
     grid-column:1/-1;display:flex;align-items:center;justify-content:center;
     box-sizing:border-box;height:46px;min-height:0;padding:0 16px;font-size:15px;border-radius:10px;
   }
-  .clear-btn,.preload-btn,.sign-out-btn{
+  .clear-btn,.preload-btn,.refresh-btn,.sign-out-btn{
     display:flex;align-items:center;justify-content:center;
     box-sizing:border-box;width:auto;height:42px;min-height:0;margin:0;padding:0 6px;
     border-radius:10px;font-size:12px;line-height:1.15;text-align:center;
   }
   .preload-btn{background:#0b63ce;box-shadow:none;font-weight:700}
+  .refresh-btn{font-weight:700}
   .preload-btn:hover:not(:disabled){transform:none;box-shadow:none}
   .hint{display:none}
 }
@@ -165,7 +182,7 @@ body{padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset
   .player-footer{margin-top:8px}
   /* Keyboard hints are noise on a phone held sideways, and the row costs
      exactly the height the player needs there. */
-  .hint{display:none}
+  .hint,.save-note{display:none}
 }
 @media(prefers-reduced-motion:reduce){.vjs-big-play-button,.next-episode{transition:none}}
 .device-tv{
@@ -182,6 +199,8 @@ body{padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset
 }
 @media(max-width:768px){
   html,body{overflow-x:hidden}
+  .save-note{margin-top:12px;font-size:12px;line-height:1.45}
+  .hint{margin-top:8px}
   .video-container{padding:10px 6px}
   .vjs-control-bar{padding:0 4px}
   .vjs-volume-panel,.vjs-playback-rate{display:none}
@@ -218,7 +237,11 @@ body{padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset
 
 /* Back to the series - the arrow in the top-left, as the big streamers do it. */
 .back-btn{
-  position:absolute;top:24px;left:24px;z-index:3;
+  /* Pinned to the corner of the window rather than to the player: it is the way
+     out of the page, and the page scrolls. */
+  position:fixed;z-index:60;
+  top:calc(12px + env(safe-area-inset-top,0px));
+  left:calc(12px + env(safe-area-inset-left,0px));
   display:inline-flex;align-items:center;gap:8px;
   padding:9px 16px 9px 12px;border-radius:999px;
   background:rgba(10,10,10,0.72);border:1px solid rgba(255,255,255,0.22);
@@ -232,19 +255,33 @@ body{padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset
 .back-btn:hover{background:rgba(20,20,20,0.92);border-color:#fff;transform:translateX(-2px);}
 .back-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 @media(max-width:640px){
-  .back-btn{top:10px;left:10px;padding:8px 14px 8px 10px;font-size:13px;max-width:70%;}
+  .back-btn{
+    top:calc(10px + env(safe-area-inset-top,0px));
+    left:calc(10px + env(safe-area-inset-left,0px));
+    padding:8px 14px 8px 10px;font-size:13px;max-width:70%;
+  }
 }
 @media(pointer:coarse){
   .back-btn{box-sizing:border-box;height:44px;min-height:0;padding:0 16px 0 12px;}
 }
 @media(orientation:landscape) and (max-height:500px){
-  .back-btn{top:6px;left:6px;}
+  .back-btn{top:calc(6px + env(safe-area-inset-top,0px));left:calc(6px + env(safe-area-inset-left,0px));}
 }
+
+/* What the player does with your place, said in the page rather than in a
+   dialog nobody opens. Muted, because it is a fact rather than an instruction. */
+.save-note{
+  margin:16px 0 0;padding:0 12px;
+  font-size:13px;line-height:1.5;color:var(--muted);text-align:center;
+}
+.save-note a{color:var(--text);}
 
 /* A source that will not play: say so, keep the position visible. */
 .source-error{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:11;
+  max-width:calc(100% - 32px);box-sizing:border-box;
   display:flex;flex-direction:column;align-items:center;gap:6px;
-  margin-top:12px;padding:16px 18px;border-radius:12px;text-align:center;
+  margin:0;padding:16px 18px;border-radius:12px;text-align:center;
   background:rgba(229,9,20,0.1);border:1px solid rgba(229,9,20,0.45);
   color:var(--text);font-size:14px;line-height:1.4;
 }
@@ -257,3 +294,22 @@ body{padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset
 .source-error-retry:hover{background:rgba(255,255,255,0.14);border-color:#fff;}
 .source-error-retry:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 @media(pointer:coarse){.source-error-retry{min-height:44px;padding:0 20px;box-sizing:border-box;}}
+
+/* Which part of a film is playing, said the same way the series pages say it. */
+.part-notice{
+  position:absolute;left:50%;bottom:62px;transform:translateX(-50%);z-index:10;
+  margin:0;padding:6px 14px;border-radius:999px;width:max-content;max-width:calc(100% - 32px);
+  background:rgba(0,0,0,0.62);border:1px solid var(--glass-border);color:var(--text);
+  font-size:12px;text-align:center;pointer-events:none;
+}
+
+.part-btn{
+  padding:9px 14px;background:transparent;color:var(--text);
+  border:1px solid var(--glass-border);border-radius:8px;cursor:pointer;
+  font-size:13px;font-weight:600;transition:all 0.2s;
+}
+.part-btn:hover:not(:disabled){color:#fff;border-color:#fff;background:rgba(255,255,255,0.07)}
+
+@media (max-width: 640px){
+  .clear-btn,.preload-btn,.refresh-btn,.part-btn{width:100%;text-align:center}
+}
