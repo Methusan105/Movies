@@ -94,17 +94,16 @@
 
   function playPart(index, seekTo) {
     if (index < 0 || index >= allSources.length) return;
-    var wasPlaying = !player.paused();
     currentSourceIndex = index;
     window.currentSourceIndex = index;
     recovering = false;
     recoveryAttempts = 0;
     pendingSeek = (typeof seekTo === 'number' && seekTo > 0) ? seekTo : 0;
     player.src(allSources[index]);
-    if (wasPlaying) {
-      var started = player.play();
-      if (started && started.catch) started.catch(function () {});
-    }
+    // A part that ends leaves the player paused, so 'ended' used to load the
+    // next part and stop there. Switching is a request to keep watching: start
+    // it, muted if that is the only way the browser will allow it.
+    autoplayFromHere(true);
     persistPosition(pendingSeek, index);
     showPartNotice('Part ' + (index + 1) + ' of ' + allSources.length + ' \u00b7 ' + partName(index));
   }
@@ -179,14 +178,17 @@
     setTimeout(function () { if (note.parentNode) note.remove(); }, 8000);
   }
 
-  function autoplayFromHere() {
-    if (!video.paused || recovering) return;
-    var started = video.play();
+  function autoplayFromHere(force) {
+    if (recovering) return;
+    if (!force && !video.paused && !video.ended) return;
+    var started = player.play();
     if (!started || !started.catch) return;
     started.catch(function () {
       if (video.muted) return;
+      // A browser that refuses sound without a gesture still allows a muted
+      // start; say so rather than leave a still frame.
       video.muted(true);
-      var retry = video.play();
+      var retry = player.play();
       if (retry && retry.catch) retry.catch(function () {});
       showMutedNotice();
     });
@@ -207,18 +209,21 @@
     SeriesAuth.require(function () {
       player.ready(function () { restoreSession(); });
       SeriesAuth.fetchProgress(SeriesAuth.get(), function (saved) {
-        if (!saved || !saved.progress) return;
-        var part = typeof saved.part === 'number' ? saved.part : 0;
-        var split = allSources.length > 1 && allSources[part];
-        if (split && part !== currentSourceIndex) {
-          player.src(allSources[part]);
-          currentSourceIndex = part;
-          window.currentSourceIndex = part;
+        if (saved && saved.progress) {
+          var part = typeof saved.part === 'number' ? saved.part : 0;
+          var split = allSources.length > 1 && allSources[part];
+          if (split && part !== currentSourceIndex) {
+            player.src(allSources[part]);
+            currentSourceIndex = part;
+            window.currentSourceIndex = part;
+          }
+          lastKnownProgress = parseFloat(saved.progress) || 0;
+          pendingSeek = lastKnownProgress;
+          if (video.readyState >= 1) { seekTo(pendingSeek); pendingSeek = null; }
         }
-        lastKnownProgress = parseFloat(saved.progress) || 0;
-        pendingSeek = lastKnownProgress;
-        if (video.readyState >= 1) { seekTo(pendingSeek); pendingSeek = null; }
         markProgressReady();
+        // A film nobody has watched yet has no saved position, and that used to
+        // be the end of the callback: the page loaded and sat there.
         autoplayFromHere();
       });
       setTimeout(markProgressReady, 3000);
