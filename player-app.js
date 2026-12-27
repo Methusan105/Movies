@@ -175,21 +175,80 @@
     if (progressBadge) renderProgress();
   }
 
+  // One at a time, attached to the page: a TV browser can be slow to answer a
+  // stack of detached media elements, and a part whose length never arrives
+  // leaves the whole total unknown. Each probe is 1px and invisible, and is
+  // removed the moment its metadata lands.
+  var probeQueue = [];
+  var probesActive = 0;
+  var PROBE_LIMIT = 3;
+
   function probePartDurations() {
     partDurations = readDurationCache();
-    allSources.forEach(function (source) {
-      if (partDurations[source.src]) return;
-      var probe = document.createElement('video');
-      probe.preload = 'metadata';
-      probe.muted = true;
-      probe.addEventListener('loadedmetadata', function () {
-        rememberDuration(source.src, probe.duration);
-        probe.removeAttribute('src');
-        try { probe.load(); } catch (e) {}
-      });
-      probe.addEventListener('error', function () {});
-      probe.src = source.src;
+    probeQueue = allSources.filter(function (source) {
+      return source.src && !partDurations[source.src];
     });
+    probesActive = 0;
+    pumpProbes();
+  }
+
+  function pumpProbes() {
+    while (probesActive < PROBE_LIMIT && probeQueue.length) {
+      var source = probeQueue.shift();
+      if (partDurations[source.src]) continue;
+      probeNext(source);
+    }
+  }
+
+  function probeNext(source) {
+    probesActive += 1;
+
+    var probe = document.createElement('video');
+    probe.preload = 'metadata';
+    probe.muted = true;
+    probe.setAttribute('playsinline', '');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.position = 'fixed';
+    probe.style.left = '-2px';
+    probe.style.top = '-2px';
+    probe.style.width = '1px';
+    probe.style.height = '1px';
+    probe.style.opacity = '0';
+    probe.style.pointerEvents = 'none';
+
+    var done = false;
+    var timer = null;
+    function finish() {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      probe.removeAttribute('src');
+      try { probe.load(); } catch (e) {}
+      if (probe.parentNode) probe.parentNode.removeChild(probe);
+      probesActive -= 1;
+      setTimeout(pumpProbes, 120);
+    }
+    probe.addEventListener('loadedmetadata', function () {
+      rememberDuration(source.src, probe.duration);
+      finish();
+    });
+    probe.addEventListener('error', function () {
+      // A busy TV can refuse the first try; give it one more before giving up.
+      if (!partDurations[source.src] && !source._retried) {
+        source._retried = true;
+        probeQueue.push(source);
+      }
+      finish();
+    });
+    timer = setTimeout(function () {
+      if (!partDurations[source.src] && !source._retried) {
+        source._retried = true;
+        probeQueue.push(source);
+      }
+      finish();
+    }, 20000);
+    (document.body || document.documentElement).appendChild(probe);
+    probe.src = source.src;
   }
 
   function filmDuration() {
