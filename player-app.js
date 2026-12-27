@@ -185,6 +185,13 @@
 
   function probePartDurations() {
     partDurations = readDurationCache();
+    // Each page carries the length of its parts, measured when the page was
+    // written, so the film's total is known the instant it opens rather than
+    // after a round of metadata reads. The probes below only fill gaps.
+    var built = (window.partDurations && window.partDurations.length) ? window.partDurations : [];
+    allSources.forEach(function (source, index) {
+      if (!partDurations[source.src] && built[index] > 0) partDurations[source.src] = built[index];
+    });
     probeQueue = allSources.filter(function (source) {
       return source.src && !partDurations[source.src];
     });
