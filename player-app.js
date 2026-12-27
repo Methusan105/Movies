@@ -151,13 +151,79 @@
     renderProgress();
   }
 
+  // ---- how long the film is -------------------------------------------
+  // Every part has its own runtime and the film's length is their sum. A badge
+  // that says "of 20:15" is talking about one part of eight; the viewer wants
+  // to know how far through the film they are, so each part's length is read
+  // from its metadata once, remembered, and added up.
+  var DURATION_KEY = 'moviePartDurations';
+  var partDurations = {};
+
+  function readDurationCache() {
+    try { return JSON.parse(localStorage.getItem(DURATION_KEY) || '{}') || {}; }
+    catch (e) { return {}; }
+  }
+
+  function rememberDuration(src, seconds) {
+    if (!src || !seconds || !isFinite(seconds) || seconds < 1) return;
+    partDurations[src] = seconds;
+    var cache = readDurationCache();
+    cache[src] = seconds;
+    var keys = Object.keys(cache);
+    if (keys.length > 600) delete cache[keys[0]];
+    try { localStorage.setItem(DURATION_KEY, JSON.stringify(cache)); } catch (e) {}
+    if (progressBadge) renderProgress();
+  }
+
+  function probePartDurations() {
+    partDurations = readDurationCache();
+    allSources.forEach(function (source) {
+      if (partDurations[source.src]) return;
+      var probe = document.createElement('video');
+      probe.preload = 'metadata';
+      probe.muted = true;
+      probe.addEventListener('loadedmetadata', function () {
+        rememberDuration(source.src, probe.duration);
+        probe.removeAttribute('src');
+        try { probe.load(); } catch (e) {}
+      });
+      probe.addEventListener('error', function () {});
+      probe.src = source.src;
+    });
+  }
+
+  function filmDuration() {
+    if (!allSources.length) return null;
+    var total = 0;
+    for (var i = 0; i < allSources.length; i++) {
+      var d = partDurations[allSources[i].src];
+      if (!d || !isFinite(d)) return null;
+      total += d;
+    }
+    return total;
+  }
+
+  function filmPosition() {
+    var before = 0;
+    for (var i = 0; i < currentSourceIndex; i++) {
+      var d = partDurations[allSources[i].src];
+      if (!d || !isFinite(d)) return null;
+      before += d;
+    }
+    return before + (video.currentTime || 0);
+  }
+
   function renderProgress() {
     if (!progressBadge) return;
     var pos = video.currentTime || 0;
-    var total = typeof player.duration === 'function' ? player.duration() : 0;
+    var partTotal = typeof player.duration === 'function' ? player.duration() : 0;
+    var whole = filmDuration();
+    var wholePos = filmPosition();
     var text = formatClock(pos);
-    if (total && isFinite(total)) {
-      text = formatClock(pos) + ' of ' + formatClock(total) + ' \u00b7 ' + Math.round((pos / total) * 100) + '%';
+    if (whole && wholePos != null) {
+      text = formatClock(wholePos) + ' of ' + formatClock(whole) + ' \u00b7 ' + Math.round((wholePos / whole) * 100) + '%';
+    } else if (partTotal && isFinite(partTotal)) {
+      text = formatClock(pos) + ' of ' + formatClock(partTotal) + ' \u00b7 ' + Math.round((pos / partTotal) * 100) + '%';
     }
     if (allSources.length > 1) {
       text += ' \u00b7 part ' + (currentSourceIndex + 1) + '/' + allSources.length + ' \u00b7 ' + partName(currentSourceIndex);
@@ -337,7 +403,11 @@
     if (pendingSeek != null) { seekTo(pendingSeek); pendingSeek = null; }
     recoveryAttempts = 0;
     recovering = false;
+    var src = allSources[currentSourceIndex] && allSources[currentSourceIndex].src;
+    rememberDuration(src, typeof player.duration === 'function' ? player.duration() : video.duration);
   });
+
+  probePartDurations();
 
   player.on('ended', function () {
     if (currentSourceIndex + 1 < allSources.length) {
@@ -435,6 +505,22 @@
         }, 6000);
       });
       download.insertAdjacentElement('afterend', button);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', insert);
+    else insert();
+  })();
+
+  (function addProgressButton() {
+    function insert() {
+      var footer = document.querySelector('.player-footer');
+      if (!footer || document.getElementById('progress-btn')) return;
+      var button = document.createElement('button');
+      button.id = 'progress-btn';
+      button.type = 'button';
+      button.className = 'progress-btn';
+      button.textContent = 'Watch Progress';
+      button.addEventListener('click', toggleProgress);
+      footer.appendChild(button);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', insert);
     else insert();
