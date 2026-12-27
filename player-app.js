@@ -512,6 +512,9 @@
 
   (function addProgressButton() {
     function insert() {
+      // Only on a TV: the remote has no V key. On a desktop the shortcut is
+      // there and the footer stays as short as it was.
+      if (!document.documentElement.classList.contains('device-tv')) return;
       var footer = document.querySelector('.player-footer');
       if (!footer || document.getElementById('progress-btn')) return;
       var button = document.createElement('button');
