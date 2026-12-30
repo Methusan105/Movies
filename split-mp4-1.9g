@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Split an mp4 into even ~1.9 GiB parts at keyframe boundaries.
+
+With -c copy ffmpeg can only cut on keyframes, so the cuts are chosen by
+walking every packet's size and taking the keyframe closest to each even byte
+boundary. Every part ends up within one keyframe of the target and below
+GitHub's 2 GiB per-asset limit.
+
+    split-mp4-1.9g <file.mp4> [output-dir] [target-GiB]
+"""
+import os
+import subprocess
+import sys
+
+DEFAULT_TARGET_GIB = 1.9
+HARD_LIMIT = 2 * 1024 ** 3  # GitHub refuses anything >= 2 GiB
+
+
+def keyframes_with_sizes(file):
+    """[(pts_time, cumulative_bytes)] for every video keyframe."""
+    cmd = [
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "packet=pts_time,size,flags", "-of", "csv=p=0", file,
+    ]
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    acc = 0
+    kf = []
+    for line in out.splitlines():
+        parts = line.split(",")
+        if len(parts) < 3:
+            continue
+        try:
+            size = int(parts[1])
+            pts = float(parts[0])
+        except ValueError:
+            continue
+        acc += size
+        if "K" in parts[2]:
+            kf.append((pts, acc))
+    return kf
+
+
+def choose_cuts(kf, total, target):
+    """Cut points: fewest parts that fit the target, cuts nearest keyframes."""
+    parts = max(2, -(-total // target))
+    while parts <= 64:
+        targets = [total * k / parts for k in range(1, parts)]
+        used, last, ok = [], -1, True
+        for want in targets:
+            best = None
+            for i, (pts, cum) in enumerate(kf):
+                if i <= last:
+                    continue
+                if best is None or abs(cum - want) < abs(best[1] - want):
+                    best = (i, cum, pts)
+            if best is None:
+                ok = False
+                break
+            used.append(best)
+            last = best[0]
+        if ok:
+            bounds = [0] + [u[1] for u in used] + [total]
+            if all(bounds[i + 1] - bounds[i] < HARD_LIMIT for i in range(len(bounds) - 1)):
+                return [u[2] for u in used], parts
+        parts += 1
+    return [], 1
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("usage: split-mp4-1.9g <file.mp4> [output-dir] [target-GiB]")
+        return 0
+    file = os.path.abspath(sys.argv[1])
+    if not os.path.isfile(file):
+        print(f"no such file: {sys.argv[1]}", file=sys.stderr)
+        return 1
+    base = os.path.splitext(file)[0]
+    ext = os.path.splitext(file)[1]
+    out_dir = sys.argv[2] if len(sys.argv) > 2 else base + "_parts"
+    target = int(float(sys.argv[3] if len(sys.argv) > 3 else DEFAULT_TARGET_GIB) * 1024 ** 3)
+
+    total = os.path.getsize(file)
+    kf = keyframes_with_sizes(file)
+    cuts, parts = choose_cuts(kf, total, target)
+    print(f"{len(kf)} keyframes, {total / 1024 ** 3:.2f} GiB -> {parts} parts")
+    if not cuts:
+        print("file already fits in one part")
+        return 0
+
+    os.makedirs(out_dir, exist_ok=True)
+    times = ",".join(f"{c:.6f}" for c in cuts)
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-stats",
+        "-i", file, "-c", "copy", "-map", "0",
+        "-f", "segment", "-segment_times", times,
+        "-reset_timestamps", "1", "-movflags", "+faststart",
+        os.path.join(out_dir, os.path.basename(base) + "_%02d" + ext),
+    ]
+    subprocess.run(cmd, check=True)
+
+    sizes = []
+    for name in sorted(os.listdir(out_dir)):
+        if not name.startswith(os.path.basename(base) + "_"):
+            continue
+        n = os.path.getsize(os.path.join(out_dir, name))
+        sizes.append(n)
+        flag = "OK" if n < HARD_LIMIT else "OVER 2 GiB!"
+        print(f"{name}: {n / 1024 ** 3:.3f} GiB ({n / 1024 ** 2:.0f} MB)  {flag}")
+    print(f"total {sum(sizes) / 1024 ** 3:.2f} GiB, largest {max(sizes) / 1024 ** 2:.0f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
