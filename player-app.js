@@ -73,7 +73,29 @@
   function fullscr() { if (player.isFullscreen()) player.exitFullscreen(); else player.requestFullscreen(); }
   function seekForward() { player.currentTime(player.currentTime() + 5); }
   function seekBackward() { player.currentTime(player.currentTime() - 5); }
-  function toggleMute() { player.muted(!player.muted()); }
+  // Volume changes are audible but invisible: without this, up and down sound
+  // like nothing happened at all when the room is quiet or the file is loud.
+  var volumeNotice = null;
+  var volumeTimer = null;
+
+  function showVolume() {
+    var muted = player.muted();
+    var percent = Math.round(player.volume() * 100);
+    if (!volumeNotice) {
+      volumeNotice = document.createElement('div');
+      volumeNotice.id = 'volume-notice';
+      volumeNotice.className = 'volume-notice';
+      volumeNotice.setAttribute('role', 'status');
+      overlayHost().appendChild(volumeNotice);
+    }
+    volumeNotice.textContent = muted ? 'Muted' : 'Volume ' + percent + '%';
+    if (volumeTimer) clearTimeout(volumeTimer);
+    volumeTimer = setTimeout(function () {
+      if (volumeNotice) { volumeNotice.remove(); volumeNotice = null; }
+    }, 1800);
+  }
+
+  function toggleMute() { player.muted(!player.muted()); showVolume(); }
   function toggleCaptions() {
     var tracks = player.textTracks();
     for (var i = 0; i < tracks.length; i++) {
@@ -82,8 +104,8 @@
       }
     }
   }
-  function volumeUp() { player.volume(Math.min(1, player.volume() + 0.1)); }
-  function volumeDown() { player.volume(Math.max(0, player.volume() - 0.1)); }
+  function volumeUp() { player.volume(Math.min(1, player.volume() + 0.1)); showVolume(); }
+  function volumeDown() { player.volume(Math.max(0, player.volume() - 0.1)); showVolume(); }
 
   // ---- moving between the parts of one film ---------------------------
   function partName(index) {
